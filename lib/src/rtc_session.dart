@@ -1821,6 +1821,13 @@ class RTCSession extends EventManager implements Owner {
       SdpType type, Map<String, dynamic>? constraints) async {
     logger.d('createLocalDescription()');
     _iceGatheringState ??= RTCIceGatheringState.RTCIceGatheringStateNew;
+    // An offer that restarts ICE gathers new candidates, so it has to wait for
+    // them as the first offer did. Without this, once the first gathering has
+    // completed, the re-offer goes out at once with no candidates (#489).
+    if (type == SdpType.offer &&
+        constraints?['mandatory']?['IceRestart'] == true) {
+      _iceGatheringState = RTCIceGatheringState.RTCIceGatheringStateNew;
+    }
     Completer<RTCSessionDescription> completer =
         Completer<RTCSessionDescription>();
 
