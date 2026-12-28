@@ -361,6 +361,10 @@ class RTCSession extends EventManager implements Owner {
         pcConfig, mediaConstraints, rtcOfferConstraints, mediaStream);
   }
 
+  /// The parser gives a message without a body an empty string, never null.
+  bool _hasBody(IncomingRequest request) =>
+      request.body != null && request.body!.isNotEmpty;
+
   void init_incoming(IncomingRequest request,
       [Function(RTCSession)? initCallback]) {
     logger.d('init_incoming()');
@@ -369,7 +373,7 @@ class RTCSession extends EventManager implements Owner {
     String? contentType = request.getHeader('Content-Type');
 
     // Check body and content type.
-    if (request.body != null && (contentType != 'application/sdp')) {
+    if (_hasBody(request) && (contentType != 'application/sdp')) {
       request.reply(415);
       return;
     }
@@ -405,11 +409,7 @@ class RTCSession extends EventManager implements Owner {
       return;
     }
 
-    if (request.body != null) {
-      _late_sdp = false;
-    } else {
-      _late_sdp = true;
-    }
+    _late_sdp = !_hasBody(request);
 
     _state = RtcSessionState.waitingForAnswer;
 
@@ -649,32 +649,32 @@ class RTCSession extends EventManager implements Owner {
       }
     }
 
-    // Set remote description.
-    if (_late_sdp) return;
+    // Set remote description; an INVITE without SDP has none yet.
+    if (!_late_sdp) {
+      logger.d('emit "sdp"');
+      final String? processedSDP = _sdpOfferToWebRTC(request.body);
+      emit(EventSdp(
+          originator: Originator.remote, type: SdpType.offer, sdp: processedSDP));
 
-    logger.d('emit "sdp"');
-    final String? processedSDP = _sdpOfferToWebRTC(request.body);
-    emit(EventSdp(
-        originator: Originator.remote, type: SdpType.offer, sdp: processedSDP));
-
-    RTCSessionDescription offer =
-        RTCSessionDescription(processedSDP, SdpType.offer.name);
-    try {
-      await _connection!.setRemoteDescription(offer);
-    } catch (error) {
-      request.reply(488);
-      _failed(
-          Originator.system,
-          null,
-          null,
-          null,
-          488,
-          DartSIP_C.CausesType.WEBRTC_ERROR,
-          'SetRemoteDescription(offer) failed');
-      logger.e(
-          'emit "peerconnection:setremotedescriptionfailed" [error:${error.toString()}]');
-      emit(EventSetRemoteDescriptionFailed(exception: error));
-      return;
+      RTCSessionDescription offer =
+          RTCSessionDescription(processedSDP, SdpType.offer.name);
+      try {
+        await _connection!.setRemoteDescription(offer);
+      } catch (error) {
+        request.reply(488);
+        _failed(
+            Originator.system,
+            null,
+            null,
+            null,
+            488,
+            DartSIP_C.CausesType.WEBRTC_ERROR,
+            'SetRemoteDescription(offer) failed');
+        logger.e(
+            'emit "peerconnection:setremotedescriptionfailed" [error:${error.toString()}]');
+        emit(EventSetRemoteDescriptionFailed(exception: error));
+        return;
+      }
     }
 
     // Create local description.
@@ -1352,7 +1352,7 @@ class RTCSession extends EventManager implements Owner {
           clearTimeout(_timers.invite2xxTimer);
 
           if (_late_sdp) {
-            if (request.body == null) {
+            if (!_hasBody(request)) {
               terminate(<String, dynamic>{
                 'cause': DartSIP_C.CausesType.MISSING_SDP,
                 'status_code': 400
@@ -2036,7 +2036,7 @@ class RTCSession extends EventManager implements Owner {
     _late_sdp = false;
 
     // Request without SDP.
-    if (request.body == null) {
+    if (!_hasBody(request)) {
       _late_sdp = true;
 
       try {
