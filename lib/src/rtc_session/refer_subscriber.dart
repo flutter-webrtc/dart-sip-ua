@@ -64,7 +64,7 @@ class ReferSubscriber extends EventManager {
       _requestFailed(null, DartSIP_C.CausesType.REQUEST_TIMEOUT);
     });
     handlers.on(EventOnDialogError(), (EventOnDialogError event) {
-      _requestFailed(null, DartSIP_C.CausesType.DIALOG_ERROR);
+      _requestFailed(event.response, DartSIP_C.CausesType.DIALOG_ERROR);
     });
 
     OutgoingRequest request = _session.sendRequest(
@@ -116,11 +116,16 @@ class ReferSubscriber extends EventManager {
     emit(EventReferRequestSucceeded(response: response));
   }
 
-  void _requestFailed(IncomingMessage? response, dynamic cause) {
+  void _requestFailed(IncomingMessage? response, String cause) {
     logger.d('REFER failed');
 
     logger.d('emit "requestFailed"');
 
-    emit(EventReferRequestFailed(response: response, cause: cause));
+    emit(EventReferRequestFailed(
+        response: response,
+        cause: ErrorCause(
+            cause: cause,
+            status_code: response?.status_code,
+            reason_phrase: response?.reason_phrase)));
   }
 }
